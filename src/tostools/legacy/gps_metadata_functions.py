@@ -489,6 +489,16 @@ def count_GPS_stations(station_list):
     print(tabulate(station_count, headers=keylist))
 
 
+def _fmt_unit(value, unit: str, placeholder: str) -> str:
+    """``30`` → ``"30 m"``; a non-number is kept as given; absent → placeholder."""
+    if value in (None, ""):
+        return placeholder
+    try:
+        return f"{float(value):g} {unit}"
+    except (TypeError, ValueError):
+        return str(value).strip()
+
+
 def get_radome(device_iter, date_from, date_to, loglevel=logging.WARNING):
     """
     return monument_height for given interval
@@ -786,6 +796,7 @@ def site_log(
     cdp_num = station.get("cdp_num") or "(A4)"
     monument_height = "(m)"
     monument_inscription = ""
+    monument_marker_description = ""
     monument_description = ""
     foundation = ""
     foundation_depth = "(m)"
@@ -827,6 +838,7 @@ def site_log(
 
             monument_height = f"{monument_height_fl} m"
             monument_inscription = device.get("inscription") or ""
+            monument_marker_description = device.get("marker_description") or ""
             monument_description, foundation = MONUMENT_MODEL_TO_IGS.get(
                 device.get("model") or "", ("STEEL MAST", "STEEL RODS")
             )
@@ -839,8 +851,12 @@ def site_log(
             if foundation_depth != "(m)":
                 foundation_depth = foundation_depth + " m"
 
+    # The survey mark is part of the monument, so TOS keeps it there (code
+    # created 2026-11-28); a station-level value is a legacy fallback only.
     marker_description = (
-        station.get("marker_description") or "(CHISELLED CROSS/DIVOT/BRASS NAIL/etc)"
+        monument_marker_description
+        or station.get("marker_description")
+        or "(CHISELLED CROSS/DIVOT/BRASS NAIL/etc)"
     )
     station_start_date = _fmt_igs_date(
         station.get("date_start"), placeholder="(CCYY-MM-DDThh:mmZ)"
@@ -1046,7 +1062,14 @@ def site_log(
         if is_synthetic_serial(serial_number):
             serial_number = "000000"
         firmware_version = device.get("firmware_version") or ""
-        elevation_cuttoff = device.get("elevation_cuttoff") or "0 deg"
+        # TOS code `elevation_cutoff` (receiver tracking mask). The renderer
+        # used to read the misspelt `elevation_cuttoff`, which no TOS code
+        # matches. Absent → 0 deg: the fleet's PolaRx5s track to the horizon.
+        elevation_cuttoff = _fmt_unit(
+            device.get("elevation_cutoff") or device.get("elevation_cuttoff"),
+            "deg",
+            "0 deg",
+        )
         date_installed = _fmt_igs_date(device.get("date_from"))
         date_removed = _fmt_igs_date(device.get("date_to"))
         temperature_stab = device.get("temperature_stab") or "(deg C) +/- (deg C)"
@@ -1184,8 +1207,18 @@ def site_log(
             alignment = "0.0"
         # NOTE: radome is moved to the end of for loop as it needs end dates
 
-        cable_type = device.get("antenna_cable_type") or "(vendor & type number)"
-        cable_length = device.get("antenna_cable_length") or "(m)"
+        # TOS codes `cable_type` / `cable_length` (device scope). The renderer
+        # used to read `antenna_cable_*`, which no TOS code matches.
+        cable_type = (
+            device.get("cable_type")
+            or device.get("antenna_cable_type")
+            or "(vendor & type number)"
+        )
+        cable_length = _fmt_unit(
+            device.get("cable_length") or device.get("antenna_cable_length"),
+            "m",
+            "(m)",
+        )
 
         date_installed = _fmt_igs_date(device.get("date_from"))
         date_removed = _fmt_igs_date(device.get("date_to"))

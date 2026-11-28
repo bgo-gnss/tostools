@@ -681,6 +681,16 @@ SITELOG_GPS_ATTRIBUTE_CODES: List[str] = [
     # monument session mid-tenure — this only affects §1.
     "foundation_depth",
     "inscription",
+    # Site-log codes created in TOS 2026-11-28 (/admin_attribute_rows ids
+    # 192-194): §1 marker description (monument), §3 elevation cutoff
+    # (receiver tracking mask) and §4 cable type; cable_length (id 137) existed
+    # all along but the renderer read the non-code `antenna_cable_length`.
+    # A change mid-tenure splits the block, which is what IGS wants: a new
+    # cutoff or cable is a new §3/§4 entry.
+    "marker_description",
+    "elevation_cutoff",
+    "cable_type",
+    "cable_length",
     "antenna_offset_north",
     "antenna_offset_east",
     "antenna_reference_point",

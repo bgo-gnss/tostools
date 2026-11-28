@@ -321,6 +321,21 @@ devices:
     walked: false
     why: "Read by sitelog renderer (legacy/gps_metadata_functions.py:775) with empty-string fallback. Icelandic label guessed as 'Áletrun' — confirm against TOS UI."
 
+  marker_description:
+    icelandic_label: Lýsing merkis
+    description: Type of survey mark on the monument — IGS site log §1 "Marker Description" (CHISELLED CROSS / DIVOT / BRASS NAIL / etc)
+    classification: inherent
+    tos_required_for: []
+    gps_required_for: []
+    default_value: ~
+    applies_to: [monument]
+    gps_relevance: "yes"
+    subtypes_observed: []
+    sample_values: []
+    n_devices: 0
+    walked: false
+    why: "Created in TOS 2026-11-28 (/admin_attribute_rows id 192, entity type 3). Read by the sitelog renderer off the open monument session."
+
   # --- GNSS constellation toggles (gnss_receiver only) ---
   #
   # Power-budget convention across the fleet: many stations run on solar
@@ -1027,7 +1042,37 @@ devices:
     sample_values: []
     n_devices: 0
     walked: false
-    why: "Antenna cable length affects signal — could be GPS-relevant"
+    why: "IGS site log §4 \"Antenna Cable Length\" — the renderer read the non-code antenna_cable_length until 2026-11-28"
+
+  cable_type:
+    icelandic_label: Gerð kapals
+    description: Antenna cable vendor and type number — IGS site log §4 "Antenna Cable Type" (e.g. LMR400)
+    classification: mutable # inherent for a given install
+    tos_required_for: []
+    gps_required_for: []
+    default_value: ~
+    applies_to: [antenna]
+    gps_relevance: "yes"
+    subtypes_observed: []
+    sample_values: []
+    n_devices: 0
+    walked: false
+    why: "Created in TOS 2026-11-28 (/admin_attribute_rows id 194, entity type 4)."
+
+  elevation_cutoff:
+    icelandic_label: Lágmarkshæðarhorn
+    description: Tracking elevation mask set in the receiver (degrees) — IGS site log §3 "Elevation Cutoff Setting"
+    classification: mutable
+    tos_required_for: []
+    gps_required_for: []
+    default_value: ~ # renderer publishes 0 deg when absent
+    applies_to: [gnss_receiver]
+    gps_relevance: "yes"
+    subtypes_observed: []
+    sample_values: []
+    n_devices: 0
+    walked: false
+    why: "Created in TOS 2026-11-28 (/admin_attribute_rows id 193, entity type 4). PolaRx5: `getElevationMask` Tracking line (ELDC/THOB report 0)."
 
   connection_point:
     icelandic_label: Tengipuntkur
@@ -1874,6 +1919,18 @@ stations:
     gps_relevance: "yes"
     walked: false
     why: "IGS site log section 2"
+
+  fracture_spacing:
+    icelandic_label: Sprungubil
+    description: Bedrock fracture spacing — 1-10 cm | 11-50 cm | 51-200 cm | over 200 cm (IGS site log §1)
+    classification: inherent
+    tos_required_for: []
+    gps_required_for: []
+    default_value: ~
+    applies_to: [geophysical]
+    gps_relevance: "yes"
+    walked: false
+    why: "Created in TOS 2026-11-28 (/admin_attribute_rows id 195, entity type 2, enum-constrained)."
 
   bedrock_type:
     icelandic_label: Bergtegund

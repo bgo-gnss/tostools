@@ -780,6 +780,7 @@ def get_station_metadata(station_identifier, url_rest, loglevel=logging.WARNING)
             "geological_characteristic",
             "bedrock_condition",
             "bedrock_type",
+            "fracture_spacing",
             "is_near_fault_zones",
             "date_start",
             "tectonic_plate",
