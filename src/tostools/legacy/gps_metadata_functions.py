@@ -853,10 +853,12 @@ def site_log(
         or "(0 cm/1-10 cm/11-50 cm/51-200 cm/over 200 cm)"
     )
     fault_zone = (station.get("is_near_fault_zones") or "NO").upper()
-    # Translate Icelandic responses to English for IGS compliance
-    if fault_zone == "NEI":
+    # IGS wants YES/NO. TOS types this attribute as a boolean (constraint
+    # ^(true|false)$) and ~100 of 118 GPS stations store true/false, which
+    # used to publish "TRUE"/"FALSE"; older rows hold Icelandic já/nei.
+    if fault_zone in ("NEI", "FALSE"):
         fault_zone = "NO"
-    elif fault_zone in ["JÁ", "JA"]:
+    elif fault_zone in ("JÁ", "JA", "TRUE"):
         fault_zone = "YES"
     # Keep YES/NO unchanged
 

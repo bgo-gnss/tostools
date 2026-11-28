@@ -6,6 +6,8 @@ Step 1 of the sitelog unification: the proven legacy generator gains injectable
 ``station`` / ``device_sessions`` metadata.
 """
 
+import pytest
+
 from tostools.legacy.gps_metadata_functions import _fmt_igs_date, site_log
 
 STATION = {
@@ -141,6 +143,23 @@ class TestNoneGuards:
         log = _render(station=st)
         assert "IERS DOMES Number        : \n" in log
         assert "Fault zones nearby     : NO" in log
+
+    @pytest.mark.parametrize(
+        "stored, rendered",
+        [
+            ("true", "YES"),
+            ("True", "YES"),
+            ("false", "NO"),
+            ("já", "YES"),
+            ("nei", "NO"),
+            ("yes", "YES"),
+            ("no", "NO"),
+        ],
+    )
+    def test_fault_zone_renders_igs_yes_no(self, stored, rendered):
+        """TOS stores a boolean (true/false) for most of the fleet; IGS wants YES/NO."""
+        log = _render(station=dict(STATION, is_near_fault_zones=stored))
+        assert f"Fault zones nearby     : {rendered}\n" in log
 
     def test_no_monument_session_no_nameerror(self):
         # Antenna offsets must not NameError when no monument session exists.
