@@ -27,7 +27,11 @@ from tabulate import tabulate
 # wgs84toitrf08 (both verified identical) — so a published log is
 # unaffected. See docs/architecture/legacy-fork-unification-plan.md.
 from .. import gps_metadata_qc as gpsqc
-from ..device import PUBLISHED_UNKNOWN_ANTENNA_SERIAL, is_synthetic_serial
+from ..device import (
+    PUBLISHED_UNKNOWN_ANTENNA_SERIAL,
+    is_synthetic_serial,
+    published_radome_serial,
+)
 from ..exceptions import IdenticalRenderSessionsError
 from ..utils.data_quality import IssueSeverity, IssueType, data_quality_manager
 
@@ -490,8 +494,11 @@ def count_GPS_stations(station_list):
 
 
 def get_radome(device_iter, date_from, date_to, loglevel=logging.WARNING):
-    """
-    return monument_height for given interval
+    """Radome ``(model, serial)`` for the antenna window ``date_from..date_to``.
+
+    The serial comes from the SAME session that supplies the model, through
+    :func:`tostools.device.published_radome_serial` — a TOS placeholder
+    (``radome-<STID>-<date>``) or a missing serial publishes blank.
     """
 
     module_logger = get_logger(name=__name__)
@@ -515,6 +522,9 @@ def get_radome(device_iter, date_from, date_to, loglevel=logging.WARNING):
                     pass
                 else:
                     antenna_radome = device["model"]
+                    antenna_radome_serial = published_radome_serial(
+                        device.get("model"), device.get("serial_number")
+                    )
                     module_logger.debug("model: %s", antenna_radome)
         else:
             if session_end and session_end <= date_from:
@@ -522,6 +532,9 @@ def get_radome(device_iter, date_from, date_to, loglevel=logging.WARNING):
             else:
                 if date_from >= session_start:
                     antenna_radome = device["model"]
+                    antenna_radome_serial = published_radome_serial(
+                        device.get("model"), device.get("serial_number")
+                    )
                     module_logger.debug("model: %s", antenna_radome)
 
     module_logger.debug("%s", "+" * 50)
