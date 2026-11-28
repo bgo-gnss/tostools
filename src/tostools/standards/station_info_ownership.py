@@ -196,7 +196,9 @@ def _interval(occ: Occupation) -> Tuple[datetime, datetime]:
     return (occ.time_from, occ.time_to or FAR_FUTURE)
 
 
-def _merge(intervals: Iterable[Tuple[datetime, datetime]]) -> List[Tuple[datetime, datetime]]:
+def _merge(
+    intervals: Iterable[Tuple[datetime, datetime]]
+) -> List[Tuple[datetime, datetime]]:
     """Merge overlapping/adjacent intervals into a sorted disjoint union."""
     ordered = sorted(intervals, key=lambda iv: (iv[0], iv[1]))
     out: List[Tuple[datetime, datetime]] = []
@@ -551,7 +553,11 @@ def _totals_line(sites: Sequence[SiteOwnership]) -> str:
         f"  RESIDUE (backlog)        : {residue}\n"
         f"  straddled/split          : {straddled}\n"
         f"  sites absent from TOS    : {len(no_tos)}"
-        + (f"  -> {', '.join(no_tos[:20])}{' …' if len(no_tos) > 20 else ''}" if no_tos else "")
+        + (
+            f"  -> {', '.join(no_tos[:20])}{' …' if len(no_tos) > 20 else ''}"
+            if no_tos
+            else ""
+        )
     )
 
 
