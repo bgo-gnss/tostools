@@ -352,6 +352,31 @@ def is_synthetic_serial(value: Optional[str]) -> bool:
     return bool(_SYNTHETIC_SERIAL_RE.match(value.strip()))
 
 
+def published_radome_serial(model: Optional[str], serial: Optional[str]) -> str:
+    """The radome serial as an IGS site log publishes it: real, or blank.
+
+    Blank — never ``NONE``/``UNKNOWN``/``0000`` — when there is no radome
+    (model ``NONE``), no serial, or only a TOS placeholder
+    (``radome-<STID>-<date>``, see :func:`is_synthetic_serial`). Radomes rarely
+    carry a factory serial: 52 of the fleet's 57 TOS radomes hold a placeholder
+    (2026-11-28; the 5 real ones are Septentrio ``A0xxx``).
+
+    Why blank, unlike the antenna's ``0000``
+    (:data:`PUBLISHED_UNKNOWN_ANTENNA_SERIAL`): the IGS blank form gives this
+    field no hint text and the instructions leave an unknown optional answer
+    empty; a 106-log sample of the IGS archive has 35 of 59 current radomes
+    blank (20 real, 4 a misleading ``NONE``). And M3G accepted VMEY with a SCIS
+    radome and a blank radome serial during the 2026-08-20 bisection — it is
+    the *antenna* serial it refuses empty.
+    """
+    if not model or model.strip().upper() == "NONE":
+        return ""
+    value = (serial or "").strip()
+    if not value or is_synthetic_serial(value):
+        return ""
+    return value
+
+
 #: Valid GAMIT ``station.info`` height codes — the ``HtCod`` column vocabulary.
 #: ``antenna_reference_point`` feeds that column VERBATIM (see
 #: :func:`build_antenna_attributes`), so only these values may be stored.
