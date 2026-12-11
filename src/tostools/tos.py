@@ -3726,8 +3726,9 @@ def _add_station_write_arguments(p) -> None:
     p.add_argument(
         "--date",
         default=None,
-        metavar="YYYY-MM-DD",
-        help="Date the value from (default: the station's date_start).",
+        metavar="YYYY-MM-DD[THH:MM:SS]",
+        help="Date the value from; a time is kept (default: the station's "
+        "date_start, with its time).",
     )
     p.add_argument(
         "--no-dry-run",
