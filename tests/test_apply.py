@@ -1044,6 +1044,26 @@ def test_dispatch_add_attribute_happy_path():
     assert "POST /attribute_values id_entity=4257" in result.detail
 
 
+def test_dispatch_add_attribute_keeps_a_full_instant():
+    """SVHC 2026-12-10: ACTION … 2026-12-10T14:34:12 was written at 00:00:00,
+    hours before the devices joined. The time must reach the writer."""
+    writer = MagicMock()
+    writer.get_attribute_values.return_value = []
+    writer.add_attribute_value.return_value = {"id_attribute_value": 159565}
+
+    result = _dispatch_action(
+        writer,
+        _make_action(
+            21934, "add-attribute", "foundation_depth", "1.0", "2026-12-10T14:34:12"
+        ),
+    )
+
+    assert result.status == "ok"
+    writer.add_attribute_value.assert_called_once_with(
+        21934, "foundation_depth", "1.0", "2026-12-10T14:34:12"
+    )
+
+
 def test_dispatch_add_attribute_quoted_value_passes_through():
     """A value parsed from `'GPS stöð'` reaches the writer unchanged."""
     writer = MagicMock()

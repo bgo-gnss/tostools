@@ -3573,14 +3573,36 @@ def _station_main(argv, profile=None):
     return 2
 
 
+def _instant(value: str) -> str:
+    """``YYYY-MM-DD`` or ``YYYY-MM-DDTHH:MM:SS``: the time is kept unless it is
+    midnight (a legacy ``"1993-06-08 00:00"`` stays a bare date).
+
+    Cutting every date to the day put a new station's plate and fracture
+    spacing at 00:00, hours BEFORE its own date_start (SVHC 2026-12-10:
+    station 14:34:12, attributes 00:00:00).
+    """
+    from datetime import datetime as _dt
+
+    v = value.strip().replace(" ", "T")
+    if len(v) <= 10:
+        return v
+    try:
+        d = _dt.fromisoformat(v)
+    except ValueError:
+        return v[:10]
+    if (d.hour, d.minute, d.second) == (0, 0, 0):
+        return d.date().isoformat()
+    return d.replace(tzinfo=None, microsecond=0).isoformat()
+
+
 def _station_date_start(client, station_id: int) -> Optional[str]:
-    """The station's ``date_start`` attribute value (YYYY-MM-DD), or None."""
+    """The station's ``date_start`` (see :func:`_instant`), or None."""
     hist = client.get_entity_history(station_id) or {}
     for a in hist.get("attributes") or []:
         if a.get("code") == "date_start":
             v = (a.get("value") or "").strip()
             if v:
-                return v[:10]
+                return _instant(v)
     return None
 
 
@@ -3605,7 +3627,9 @@ def _station_set_attribute(
         print(f"tos station: no station with marker {station!r}", file=sys.stderr)
         return 2
 
-    date = (date or _station_date_start(client, station_id) or "now")[:10]
+    date = date or _station_date_start(client, station_id) or "now"
+    if date != "now":
+        date = _instant(date)
 
     existing = writer.get_attribute_values(station_id, code)
     open_row = next((a for a in existing if not a.get("date_to")), None)
@@ -12584,14 +12608,19 @@ def _dispatch_add_attribute(writer, action: ParsedAction) -> ActionResult:
         )
     date_from_raw = resolved or date_from_raw
 
-    # Date format check — same YYYY-MM-DD contract as patch-attribute-date.
-    date_from = date_from_raw[:10]
-    if len(date_from) != 10 or date_from[4] != "-" or date_from[7] != "-":
+    # Date format check. A full instant is KEPT: cutting it to the day dated a
+    # new station's attributes 00:00, hours before the devices joined (SVHC
+    # 2026-12-10: ACTION … 2026-12-10T14:34:12 was written as 00:00:00).
+    import re as _re
+
+    date_from = date_from_raw.replace(" ", "T")
+    if not _re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?", date_from):
         return ActionResult(
             action=action,
             status="failed",
             detail=(
-                f"add-attribute: date_from must be YYYY-MM-DD (got {date_from_raw!r})"
+                "add-attribute: date_from must be YYYY-MM-DD or "
+                f"YYYY-MM-DDTHH:MM[:SS] (got {date_from_raw!r})"
             ),
         )
 
