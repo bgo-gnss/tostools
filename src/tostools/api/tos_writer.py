@@ -1082,10 +1082,25 @@ class TOSWriter:
         ``GET /attribute_value/{id}`` and, if the change is already present,
         treat the write as committed instead of raising a false failure. A 401
         where the change did *not* land is re-raised as a genuine error.
+
+        **A value change never goes out as a PATCH.** The live backend does not
+        edit ``value`` in place: it closes the row at *now* and opens a new row
+        at *now* carrying the new value — a Pattern 2 transition dated to the
+        moment of the call (``serial_number`` 2026-11-28, ``phone_number``
+        2026-12-11). Every "correct in place" caller therefore recorded a false
+        change. When ``value`` is given this method delegates to
+        :meth:`replace_attribute_value_row`, which re-creates the row with the
+        new value over the same period and deletes the old one.
         """
-        body: Dict[str, Any] = {}
         if value is not None:
-            body["value"] = value
+            return self.replace_attribute_value_row(
+                id_attribute_value,
+                value,
+                date_from=date_from,
+                date_to=date_to,
+                clear_date_to=clear_date_to,
+            )
+        body: Dict[str, Any] = {}
         if date_from is not None:
             body["date_from"] = self._tos_date(date_from)
         if clear_date_to:
@@ -1178,10 +1193,7 @@ class TOSWriter:
                         date_hint,
                     )
                     break
-                patch_body: Dict[str, Any] = {"value": value}
-                return self._request(
-                    "PATCH", f"/attribute_value/{id_av}", data=patch_body
-                )
+                return self.patch_attribute_value(int(id_av), value=value)
             # No period covering date_hint (or it had no id) — fall through to POST.
             return self.add_attribute_value(id_entity, code, value, date_from, date_to)
 
@@ -1202,10 +1214,7 @@ class TOSWriter:
                     code,
                 )
             else:
-                patch_body: Dict[str, Any] = {"value": value}
-                return self._request(
-                    "PATCH", f"/attribute_value/{id_av}", data=patch_body
-                )
+                return self.patch_attribute_value(int(id_av), value=value)
 
         return self.add_attribute_value(id_entity, code, value, date_from, date_to)
 
@@ -1287,6 +1296,66 @@ class TOSWriter:
             :class:`DryRunResult` in dry-run mode.
         """
         return self._request("DELETE", f"/admin_entity_connection_row/{id_connection}")
+
+    def replace_attribute_value_row(
+        self,
+        id_attribute_value: int,
+        value: str,
+        *,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        clear_date_to: bool = False,
+    ) -> Any:
+        """Correct a row's value in place: same period, new value, no history.
+
+        TOS has no in-place value edit (see :meth:`patch_attribute_value`), so
+        the correction is: read the row, POST a new row for the same entity and
+        code over the same period (or the overridden ``date_from``/``date_to``)
+        with the new value, then DELETE the old row. Add-first means a failure
+        leaves a duplicate, never a gap; a failed delete raises naming both ids.
+
+        Returns the POST response (or the row unchanged when ``value`` and the
+        dates already match). Dry-run: the read runs, both writes are logged.
+        """
+        row = self._request("GET", f"/attribute_value/{id_attribute_value}")
+        if not isinstance(row, dict) or row.get("id_entity") is None:
+            raise RuntimeError(
+                f"replace_attribute_value_row: cannot read attribute_value "
+                f"{id_attribute_value} (got {row!r})"
+            )
+        new_from = (
+            self._tos_date(date_from) if date_from is not None else row.get("date_from")
+        )
+        if not new_from:
+            raise RuntimeError(
+                f"replace_attribute_value_row: attribute_value {id_attribute_value} "
+                f"has no date_from to carry over"
+            )
+        if clear_date_to:
+            new_to: Optional[str] = None
+        elif date_to is not None:
+            new_to = self._tos_date(date_to)
+        else:
+            new_to = row.get("date_to")
+        if (
+            str(row.get("value")) == str(value)
+            and new_from == row.get("date_from")
+            and new_to == row.get("date_to")
+        ):
+            return row
+        added = self.add_attribute_value(
+            int(row["id_entity"]), str(row["code"]), value, new_from, new_to
+        )
+        try:
+            self.delete_attribute_value(int(id_attribute_value))
+        except Exception as exc:
+            raise RuntimeError(
+                f"replace_attribute_value_row: added the corrected "
+                f"{row['code']!r} row on entity {row['id_entity']} but could not "
+                f"delete the old row {id_attribute_value}; both are now present "
+                f"— delete {id_attribute_value} by hand ({exc})"
+            ) from exc
+        return added
 
     def delete_attribute_value(self, id_attribute_value: int) -> Any:
         """Permanently remove an attribute_value row from TOS.

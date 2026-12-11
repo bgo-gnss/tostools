@@ -614,7 +614,7 @@ def test_patch_attribute_value_date_to_none_omits_field():
     """Without the flag, date_to=None must NOT appear in the body."""
     w = _logged_in_writer(dry_run=False)
     with patch.object(w, "_request", return_value={"ok": True}) as mock_req:
-        w.patch_attribute_value(1, value="x", date_to=None)
+        w.patch_attribute_value(1, date_from="2020-01-01", date_to=None)
     assert "date_to" not in mock_req.call_args.kwargs["data"]
 
 
@@ -628,7 +628,7 @@ def test_patch_attribute_value_success_no_reread():
     """Happy path: a 2xx PATCH returns directly, no re-read."""
     w = _logged_in_writer(dry_run=False)
     with patch.object(w, "_request", return_value={"ok": True}) as mock_req:
-        out = w.patch_attribute_value(143503, value="5.7.0")
+        out = w.patch_attribute_value(143503, date_to="2026-06-08")
     assert out == {"ok": True}
     assert mock_req.call_count == 1
     assert mock_req.call_args.args[0] == "PATCH"
@@ -666,7 +666,7 @@ def test_patch_attribute_value_non_401_reraised_without_reread():
     err = requests.HTTPError(response=resp)
     with patch.object(w, "_request", side_effect=err) as mock_req:
         with pytest.raises(requests.HTTPError):
-            w.patch_attribute_value(143503, value="x")
+            w.patch_attribute_value(143503, date_to="2026-06-08")
     assert mock_req.call_count == 1  # PATCH only, no GET re-read
 
 
@@ -770,24 +770,36 @@ def test_update_entity_subtype_respects_dry_run():
 # ---------------------------------------------------------------------------
 
 
-def test_upsert_patches_when_open_value_exists():
-    w = _logged_in_writer(dry_run=False)
-    # TOSWriter.upsert_attribute_value reads `id_attribute_value` (the field
-    # name used by the TOS API), not `id`.
-    existing = [
-        {"id_attribute_value": 55, "code": "marker", "value": "old", "date_to": None}
-    ]
+def test_upsert_corrects_open_value_by_replacing_the_row():
+    """Pattern 1 never PATCHes ``value``: TOS would version it to *now*.
 
+    It re-creates the open row with the new value over the SAME period and
+    deletes the old row (see TOSWriter.replace_attribute_value_row).
+    """
+    w = _replace_ready_writer()
+    existing = [
+        {
+            "id_attribute_value": 55,
+            "code": "marker",
+            "value": "old",
+            "date_from": "2020-03-08T00:00:00",
+            "date_to": None,
+        }
+    ]
+    row = {"id_attribute_value": 55, "code": "marker", "id_entity": 1,
+           "date_from": "2020-03-08T00:00:00", "date_to": None, "value": "old"}
+    calls = []
     with patch.object(w, "get_attribute_values", return_value=existing):
-        with patch.object(w, "_request") as mock_req:
-            mock_req.return_value = {"id": 55, "value": "new"}
+        with patch.object(w, "_request", side_effect=_fake_request(calls, row)):
             w.upsert_attribute_value(1, "marker", "new", "2022-01-01T00:00:00")
 
-    mock_req.assert_called_once()
-    call = mock_req.call_args
-    assert call.args[0] == "PATCH"
-    assert "/attribute_value/55" in call.args[1]
-    assert call.kwargs["data"]["value"] == "new"
+    assert [c[0] for c in calls] == ["GET", "POST", "DELETE"]
+    post = calls[1]
+    assert post[1] == "/admin_attribute_value_rows"
+    assert post[2]["value_varchar"] == "new"
+    assert post[2]["date_from"] == "2020-03-08T00:00:00"
+    assert post[2]["date_to"] is None
+    assert calls[2][1] == "/admin_attribute_value_row/55"
 
 
 def test_upsert_noop_when_value_already_matches():
@@ -829,9 +841,9 @@ def test_upsert_posts_when_no_open_value():
 # ---------------------------------------------------------------------------
 
 
-def test_upsert_with_date_hint_patches_closed_period():
-    """date_hint targets the closed period that covers the given date."""
-    w = _logged_in_writer(dry_run=False)
+def test_upsert_with_date_hint_replaces_closed_period():
+    """date_hint targets the closed period; it is re-created with its dates."""
+    w = _replace_ready_writer(code="firmware_version")
     existing = [
         {
             "id_attribute_value": 10,
@@ -848,10 +860,10 @@ def test_upsert_with_date_hint_patches_closed_period():
             "date_to": None,
         },
     ]
-
+    row = dict(existing[0], id_entity=1)
+    calls = []
     with patch.object(w, "get_attribute_values", return_value=existing):
-        with patch.object(w, "_request") as mock_req:
-            mock_req.return_value = {"id": 10, "value": "5.4.1"}
+        with patch.object(w, "_request", side_effect=_fake_request(calls, row)):
             w.upsert_attribute_value(
                 1,
                 "firmware_version",
@@ -860,12 +872,13 @@ def test_upsert_with_date_hint_patches_closed_period():
                 date_hint="2025-01-15T00:00:00",
             )
 
-    # PATCHed the closed period (id=10), not the open one (id=20).
-    mock_req.assert_called_once()
-    call = mock_req.call_args
-    assert call.args[0] == "PATCH"
-    assert "/attribute_value/10" in call.args[1]
-    assert call.kwargs["data"]["value"] == "5.4.1"
+    # Touched the closed period (id=10), not the open one (id=20).
+    assert calls[0][:2] == ("GET", "/attribute_value/10")
+    assert calls[1][2]["value_varchar"] == "5.4.1"
+    assert calls[1][2]["date_from"] == "2024-01-01T00:00:00"
+    assert calls[1][2]["date_to"] == "2025-06-01T00:00:00"
+    assert calls[2][:2] == ("DELETE", "/admin_attribute_value_row/10")
+    assert all(c[0] != "PATCH" for c in calls)
 
 
 def test_upsert_with_date_hint_targets_open_period():
@@ -881,16 +894,18 @@ def test_upsert_with_date_hint_targets_open_period():
         },
     ]
 
+    w._id_attribute_cache = {("status", None): 1}
+    w._entity_type_cache = {1: None}
+    row = dict(existing[0], id_entity=1)
+    calls = []
     with patch.object(w, "get_attribute_values", return_value=existing):
-        with patch.object(w, "_request") as mock_req:
-            mock_req.return_value = {"id": 10, "value": "óvirkt"}
+        with patch.object(w, "_request", side_effect=_fake_request(calls, row)):
             w.upsert_attribute_value(
                 1, "status", "óvirkt", "2025-01-01T00:00:00", date_hint="2025-01-01"
             )
 
-    mock_req.assert_called_once()
-    call = mock_req.call_args
-    assert "/attribute_value/10" in call.args[1]
+    assert calls[0][:2] == ("GET", "/attribute_value/10")
+    assert calls[-1][:2] == ("DELETE", "/admin_attribute_value_row/10")
 
 
 def test_upsert_with_date_hint_no_match_posts():
@@ -967,9 +982,12 @@ def test_upsert_with_date_hint_bare_date_promoted():
         },
     ]
 
+    w._id_attribute_cache = {("firmware_version", None): 1}
+    w._entity_type_cache = {1: None}
+    row = dict(existing[0], id_entity=1)
+    calls = []
     with patch.object(w, "get_attribute_values", return_value=existing):
-        with patch.object(w, "_request") as mock_req:
-            mock_req.return_value = {"id": 20, "value": "5.6.0"}
+        with patch.object(w, "_request", side_effect=_fake_request(calls, row)):
             w.upsert_attribute_value(
                 1,
                 "firmware_version",
@@ -978,7 +996,8 @@ def test_upsert_with_date_hint_bare_date_promoted():
                 date_hint="2025-06-15",
             )
 
-    mock_req.assert_called_once()
+    assert calls[0][:2] == ("GET", "/attribute_value/20")
+    assert calls[-1][:2] == ("DELETE", "/admin_attribute_value_row/20")
 
 
 # ---------------------------------------------------------------------------
@@ -2329,3 +2348,101 @@ def test_request_401_gives_up_after_max_retries():
             w._request("DELETE", "/admin_entity_connection_row/9")
 
     assert mock_req.call_count == 1 + w.MAX_401_RETRIES
+
+
+# ---------------------------------------------------------------------------
+# TOSWriter — value corrections never PATCH (TOS versions them to *now*)
+# ---------------------------------------------------------------------------
+
+
+def _replace_ready_writer(code: str = "marker", entity: int = 1) -> TOSWriter:
+    w = _logged_in_writer(dry_run=False)
+    w._id_attribute_cache = {(code, None): 1}
+    w._entity_type_cache = {entity: None}
+    return w
+
+
+def _fake_request(calls: list, row: dict, *, fail_delete: bool = False):
+    """Record (method, path, data) and serve ``row`` for the attribute GET."""
+
+    def _req(method, path, data=None, **_kw):
+        calls.append((method, path, data))
+        if method == "GET":
+            return dict(row)
+        if method == "DELETE" and fail_delete:
+            raise RuntimeError("boom")
+        return {"ok": True}
+
+    return _req
+
+
+_ROW = {
+    "id_attribute_value": 119123,
+    "code": "phone_number",
+    "id_entity": 16902,
+    "date_from": "2020-03-08T00:00:00",
+    "date_to": None,
+    "value": "8351688",
+}
+
+
+def test_patch_value_replaces_row_over_same_period():
+    """The SVIN 2026-12-11 case: reformat a phone number without history."""
+    w = _replace_ready_writer("phone_number", 16902)
+    calls = []
+    with patch.object(w, "_request", side_effect=_fake_request(calls, _ROW)):
+        w.patch_attribute_value(119123, value="+3548351688")
+
+    assert [c[0] for c in calls] == ["GET", "POST", "DELETE"]
+    _, path, body = calls[1]
+    assert path == "/admin_attribute_value_rows"
+    assert body["id_entity"] == 16902
+    assert body["value_varchar"] == "+3548351688"
+    assert body["date_from"] == "2020-03-08T00:00:00"
+    assert body["date_to"] is None
+    assert calls[2][1] == "/admin_attribute_value_row/119123"
+
+
+def test_patch_value_honours_date_overrides_and_clear():
+    w = _replace_ready_writer("phone_number", 16902)
+    closed = dict(_ROW, date_to="2025-01-01T00:00:00")
+    calls = []
+    with patch.object(w, "_request", side_effect=_fake_request(calls, closed)):
+        w.patch_attribute_value(
+            119123, value="x", date_from="2019-01-01", clear_date_to=True
+        )
+    body = calls[1][2]
+    assert body["date_from"].startswith("2019-01-01")
+    assert body["date_to"] is None
+
+
+def test_patch_value_noop_when_nothing_changes():
+    w = _replace_ready_writer("phone_number", 16902)
+    calls = []
+    with patch.object(w, "_request", side_effect=_fake_request(calls, _ROW)):
+        out = w.patch_attribute_value(119123, value="8351688")
+    assert [c[0] for c in calls] == ["GET"]
+    assert out["id_attribute_value"] == 119123
+
+
+def test_patch_value_failed_delete_names_both_rows():
+    w = _replace_ready_writer("phone_number", 16902)
+    calls = []
+    with patch.object(
+        w, "_request", side_effect=_fake_request(calls, _ROW, fail_delete=True)
+    ):
+        with pytest.raises(RuntimeError, match="119123"):
+            w.patch_attribute_value(119123, value="+3548351688")
+    # The corrected row was added first: a failure leaves a duplicate, not a gap.
+    assert [c[0] for c in calls] == ["GET", "POST", "DELETE"]
+
+
+def test_patch_dates_only_still_patches():
+    """Date-only edits keep the plain PATCH (closing a period works server-side)."""
+    w = _logged_in_writer(dry_run=False)
+    with patch.object(w, "_request") as mock_req:
+        mock_req.return_value = {}
+        w.patch_attribute_value(5, date_to="2026-12-09T11:00:00")
+    mock_req.assert_called_once()
+    assert mock_req.call_args.args[:2] == ("PATCH", "/attribute_value/5")
+    assert "value" not in mock_req.call_args.kwargs["data"]
